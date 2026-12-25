@@ -60,7 +60,7 @@
                             <div class="mb-4">
                                 <label for="total_amount" class="block font-medium text-sm text-gray-700">Total
                                     Amount</label>
-                                <input type="number" name="total_amount" id="total_amount"
+                                <input type="number" name="total_amount" id="total_amount" readonly
                                     class="mt-1 block w-full rounded-md border-gray-300 shadow-sm" step="0.01"
                                     min="0">
                             </div>

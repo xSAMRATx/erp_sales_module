@@ -1,8 +1,8 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\SaleController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SaleController;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     return view('welcome');
@@ -18,11 +18,10 @@ Route::middleware('auth')->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
-require __DIR__ . '/auth.php';
+require __DIR__.'/auth.php';
 
-Route::resource('sales', SaleController::class);
-
-Route::get('/fetch/solutions', [SaleController::class, 'fetchSolutions'])->name('fetch.solutions');
-
-// fetch sale products in edit page
-Route::get('/fetch/sale/{id}/products', [SaleController::class, 'fetchSaleProducts'])->name('fetch.sale.products');
+Route::middleware('auth')->group(function () {
+    Route::resource('sales', SaleController::class);
+    Route::get('/fetch/solutions', [SaleController::class, 'fetchSolutions'])->name('fetch.solutions');
+    Route::get('/fetch/sale/{sale}/products', [SaleController::class, 'fetchSaleProducts'])->name('fetch.sale.products');
+});

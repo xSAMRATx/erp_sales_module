@@ -2,25 +2,30 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Product extends Model
 {
     use HasFactory;
 
-    protected $table = 'products';
+    protected $fillable = ['name', 'price', 'stock'];
 
-    protected $guarded = [];
+    protected function casts(): array
+    {
+        return ['price' => 'decimal:2', 'stock' => 'integer'];
+    }
 
-    public function sales()
+    public function sales(): BelongsToMany
     {
         return $this->belongsToMany(Sale::class, 'sale_product')
             ->withPivot('quantity', 'discount_percentage')
             ->withTimestamps();
     }
 
-    public function saleProducts()
+    public function saleProducts(): HasMany
     {
         return $this->hasMany(SaleProduct::class);
     }
