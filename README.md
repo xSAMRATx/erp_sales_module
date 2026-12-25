@@ -12,14 +12,18 @@ It lets a logged-in user record sales for customers, with several products per s
   - add multiple products, each with quantity and discount percentage
   - total amount and sale date (today or later)
   - saved with AJAX and validated on the server (errors returned as JSON)
-- **Edit sale** page that loads the sale's products, quantities and discounts
-- Data model: customers, products (price + stock), sales, sale items, and polymorphic notes
+- **Edit and delete sale** — stock is restored and the total recalculated on update/delete
+- Total amount is always calculated on the server from product price, quantity and discount; stock is checked and reduced inside a transaction
+- All sales pages and AJAX endpoints require login
+- Data model: customers, products (price + stock), sales and sale-product lines
 - Sales use soft deletes
 - Dummy data seeder for customers and products
 
 ## Status
 
-This is a work in progress. Updating and deleting a sale are not finished yet (`SaleController@update` and `@destroy`).
+Core sales flow is complete: create, list, edit and delete, with feature tests covering
+authentication, server-side totals, stock checks and stock restore.
+Customer and product management screens are not built yet; customers and products come from the seeder.
 
 ## Tech stack
 
@@ -45,12 +49,12 @@ php artisan serve   # terminal 1
 npm run dev         # terminal 2
 ```
 
-Open http://localhost:8000. The seeder creates an admin user (see `database/seeders/DatabaseSeeder.php`) plus 5 customers and 10 products.
+Open http://localhost:8000. The seeder creates a demo admin user (`admin@gmail.com`, password from `ADMIN_PASSWORD`, default `admin123` — change it before any real use) plus 5 customers and 10 products. Seeding again is safe; it does not duplicate data.
 
 ## Project structure
 
 - `app/Http/Controllers/SaleController.php` — sales list, create, edit and AJAX product lookup
-- `app/Models` — `Customer`, `Product`, `Sale`, `SaleItem`, `SaleProduct`, `Note`
+- `app/Models` — `Customer`, `Product`, `Sale`, `SaleProduct`
 - `resources/views/sales` — Blade pages for the sales list, create and edit
 - `database/migrations` — table definitions
 
