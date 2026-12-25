@@ -112,14 +112,28 @@ class SaleTest extends TestCase
         $this->assertSame(10, $product->fresh()->stock);
     }
 
-    // Workflow: create page product lookup returns the selected products with prices.
-    public function test_fetch_solutions_returns_products(): void
+    // Workflow: create/edit pages render the product line form.
+    public function test_create_and_edit_pages_render(): void
     {
-        $product = Product::factory()->create(['name' => 'Keyboard', 'price' => 120]);
+        $user = User::factory()->create();
+        $customer = Customer::factory()->create();
+        $product = Product::factory()->create(['name' => 'Keyboard', 'price' => 120, 'stock' => 5]);
 
-        $this->actingAs(User::factory()->create())
-            ->getJson('/fetch/solutions?solution_ids[]='.$product->id)
-            ->assertOk()
-            ->assertJsonFragment(['name' => 'Keyboard']);
+        $this->actingAs($user)->get('/sales/create')
+            ->assertOk()->assertSee('Keyboard')->assertSee('Add Product');
+
+        $this->actingAs($user)->postJson('/sales', [
+            'customer_id' => $customer->id,
+            'product_id' => [$product->id],
+            'quantity' => [$product->id => 1],
+            'sale_date' => today()->toDateString(),
+        ])->assertOk();
+
+        $sale = Sale::firstOrFail();
+        $this->actingAs($user)->get("/sales/{$sale->id}/edit")
+            ->assertOk()->assertSee('Update Sale');
+        $this->assertDatabaseHas('sale_product', [
+            'sale_id' => $sale->id, 'product_id' => $product->id, 'unit_price' => '120.00',
+        ]);
     }
 }

@@ -1,0 +1,10 @@
+<form method="POST" action="{{ $product->exists ? route('products.update', $product) : route('products.store') }}" class="space-y-4">
+    @csrf @if ($product->exists) @method('PUT') @endif
+    <div><label class="text-sm font-medium">Name *</label><input name="name" value="{{ old('name', $product->name) }}" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">@error('name')<p class="text-red-600 text-sm mt-1">{{ $message }}</p>@enderror</div>
+    <div><label class="text-sm font-medium">SKU</label><input name="sku" value="{{ old('sku', $product->sku) }}" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">@error('sku')<p class="text-red-600 text-sm mt-1">{{ $message }}</p>@enderror</div>
+    <div class="grid grid-cols-2 gap-4">
+        <div><label class="text-sm font-medium">Price *</label><input type="number" step="0.01" min="0" name="price" value="{{ old('price', $product->price) }}" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">@error('price')<p class="text-red-600 text-sm mt-1">{{ $message }}</p>@enderror</div>
+        <div><label class="text-sm font-medium">Stock *</label><input type="number" min="0" name="stock" value="{{ old('stock', $product->stock ?? 0) }}" required class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">@error('stock')<p class="text-red-600 text-sm mt-1">{{ $message }}</p>@enderror</div>
+    </div>
+    <div class="flex gap-3"><button class="inline-flex items-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500">{{ $product->exists ? 'Update' : 'Create' }}</button><a href="{{ route('products.index') }}" class="inline-flex items-center rounded-md bg-white px-4 py-2 text-sm font-semibold text-gray-700 ring-1 ring-gray-300 hover:bg-gray-50">Cancel</a></div>
+</form>

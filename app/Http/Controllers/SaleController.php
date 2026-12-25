@@ -2,172 +2,100 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\SaleRequest;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Services\SaleService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 class SaleController extends Controller
 {
-    public function index(): View
+    public function __construct(private SaleService $sales) {}
+
+    public function index(Request $request): View
     {
-        $sales = Sale::with('customer', 'products')->latest()->paginate();
+        $sales = Sale::with('customer', 'products')
+            ->search($request->string('search')->trim()->value() ?: null)
+            ->when($request->filled('from'), fn ($q) => $q->whereDate('sale_date', '>=', $request->date('from')))
+            ->when($request->filled('to'), fn ($q) => $q->whereDate('sale_date', '<=', $request->date('to')))
+            ->latest('sale_date')->latest('id')
+            ->paginate(config('erp.per_page'))->withQueryString();
 
         return view('sales.index', compact('sales'));
     }
 
     public function create(): View
     {
-        $customers = Customer::all();
-        $products = Product::all();
-
-        return view('sales.create', compact('customers', 'products'));
+        return view('sales.create', $this->formData(new Sale));
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(SaleRequest $request): JsonResponse|RedirectResponse
     {
-        $data = $this->validated($request, afterOrEqualToday: true);
+        $sale = $this->sales->save(new Sale, $request->validated());
 
-        DB::transaction(fn () => $this->saveSale(new Sale, $data));
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Sale has been created successfully!',
-            'redirect' => route('sales.index'),
-        ]);
+        return $this->saved($request, $sale, 'Sale created successfully.');
     }
 
-    public function show(Sale $sale): RedirectResponse
+    public function show(Sale $sale): View
     {
-        return redirect()->route('sales.edit', $sale);
+        $sale->load('customer', 'saleProducts.product');
+
+        return view('sales.show', compact('sale'));
+    }
+
+    public function invoice(Sale $sale): View
+    {
+        $sale->load('customer', 'saleProducts.product');
+
+        return view('sales.invoice', compact('sale'));
     }
 
     public function edit(Sale $sale): View
     {
-        $sale->load('customer', 'products');
-        $customers = Customer::pluck('name', 'id')->toArray();
-        $products = Product::pluck('name', 'id')->toArray();
-
-        return view('sales.edit', compact('customers', 'products', 'sale'));
+        return view('sales.edit', $this->formData($sale->load('saleProducts')));
     }
 
-    public function update(Request $request, Sale $sale): JsonResponse
+    public function update(SaleRequest $request, Sale $sale): JsonResponse|RedirectResponse
     {
-        $data = $this->validated($request, afterOrEqualToday: false);
+        $this->sales->save($sale, $request->validated());
 
-        DB::transaction(fn () => $this->saveSale($sale, $data));
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Sale has been updated successfully!',
-            'redirect' => route('sales.index'),
-        ]);
+        return $this->saved($request, $sale, 'Sale updated successfully.');
     }
 
-    public function destroy(Sale $sale): JsonResponse
+    public function destroy(Request $request, Sale $sale): JsonResponse|RedirectResponse
     {
-        DB::transaction(function () use ($sale) {
-            $this->restoreStock($sale);
-            $sale->products()->detach();
-            $sale->delete();
-        });
+        $this->sales->delete($sale);
 
-        return response()->json(['success' => true, 'message' => 'Sale has been deleted successfully!']);
-    }
-
-    public function fetchSolutions(Request $request): JsonResponse
-    {
-        $request->validate(['solution_ids' => ['required', 'array'], 'solution_ids.*' => ['integer']]);
-
-        return response()->json(
-            Product::whereIn('id', $request->input('solution_ids'))->get(['id', 'name', 'price'])
-        );
-    }
-
-    public function fetchSaleProducts(Request $request, Sale $sale): JsonResponse
-    {
-        $request->validate(['productIds' => ['required', 'array'], 'productIds.*' => ['integer']]);
-
-        $products = DB::table('products')
-            ->leftJoin('sale_product', function ($join) use ($sale) {
-                $join->on('products.id', '=', 'sale_product.product_id')
-                    ->where('sale_product.sale_id', '=', $sale->id);
-            })
-            ->whereIn('products.id', $request->input('productIds'))
-            ->select('products.id', 'products.name', 'products.price', 'sale_product.quantity', 'sale_product.discount_percentage')
-            ->get();
-
-        return response()->json($products);
-    }
-
-    private function validated(Request $request, bool $afterOrEqualToday): array
-    {
-        $saleDate = ['required', 'date'];
-
-        if ($afterOrEqualToday) {
-            $saleDate[] = 'after_or_equal:today';
+        if ($request->expectsJson()) {
+            return response()->json(['success' => true, 'message' => 'Sale deleted successfully.']);
         }
 
-        return $request->validate([
-            'customer_id' => ['required', 'exists:customers,id'],
-            'product_id' => ['required', 'array', 'min:1'],
-            'product_id.*' => ['required', 'distinct', 'exists:products,id'],
-            'quantity' => ['required', 'array'],
-            'quantity.*' => ['required', 'integer', 'min:1'],
-            'discount' => ['nullable', 'array'],
-            'discount.*' => ['nullable', 'numeric', 'min:0', 'max:100'],
-            'sale_date' => $saleDate,
-        ], [], ['customer_id' => 'customer', 'product_id' => 'product']);
+        return redirect()->route('sales.index')->with('success', 'Sale deleted successfully.');
     }
 
-    private function saveSale(Sale $sale, array $data): void
+    private function formData(Sale $sale): array
     {
-        if ($sale->exists) {
-            $this->restoreStock($sale);
-        }
-
-        $productIds = collect($data['product_id'])->map(fn ($id) => (int) $id)->sort()->values();
-        $products = Product::whereIn('id', $productIds)->lockForUpdate()->get()->keyBy('id');
-
-        $lines = [];
-        $total = 0.0;
-
-        foreach ($productIds as $productId) {
-            $quantity = (int) ($data['quantity'][$productId] ?? 0);
-            $discount = (float) ($data['discount'][$productId] ?? 0);
-            $product = $products[$productId];
-
-            if ($quantity < 1) {
-                throw ValidationException::withMessages(['quantity' => ["Quantity is required for {$product->name}."]]);
-            }
-
-            if ($quantity > $product->stock) {
-                throw ValidationException::withMessages(['quantity' => ["Only {$product->stock} unit(s) of {$product->name} in stock."]]);
-            }
-
-            $product->decrement('stock', $quantity);
-            $total += $product->price * $quantity * (1 - $discount / 100);
-            $lines[$productId] = ['quantity' => $quantity, 'discount_percentage' => $discount];
-        }
-
-        $sale->fill([
-            'customer_id' => $data['customer_id'],
-            'sale_date' => $data['sale_date'],
-            'total_amount' => round($total, 2),
-        ])->save();
-
-        $sale->products()->sync($lines);
+        return [
+            'sale' => $sale,
+            'customers' => Customer::orderBy('name')->get(['id', 'name']),
+            'products' => Product::orderBy('name')->get(['id', 'name', 'sku', 'price', 'stock']),
+        ];
     }
 
-    private function restoreStock(Sale $sale): void
+    private function saved(Request $request, Sale $sale, string $message): JsonResponse|RedirectResponse
     {
-        foreach ($sale->products()->lockForUpdate()->get() as $product) {
-            $product->increment('stock', $product->pivot->quantity);
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => $message,
+                'redirect' => route('sales.show', $sale),
+            ]);
         }
+
+        return redirect()->route('sales.show', $sale)->with('success', $message);
     }
 }
