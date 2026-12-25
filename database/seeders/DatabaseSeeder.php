@@ -10,10 +10,14 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        User::updateOrCreate(
-            ['email' => 'admin@gmail.com'],
-            ['name' => 'Admin', 'password' => Hash::make(env('ADMIN_PASSWORD', 'admin123'))]
-        );
+        if (filled(config('erp.admin_password'))) {
+            User::updateOrCreate(
+                ['email' => config('erp.admin_email')],
+                ['name' => 'Admin', 'password' => Hash::make(config('erp.admin_password'))]
+            );
+        } else {
+            $this->command?->warn('ADMIN_PASSWORD is not set, admin user was not created.');
+        }
 
         $this->call(DummyDataSeeder::class);
     }
